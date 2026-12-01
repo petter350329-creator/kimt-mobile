@@ -43,4 +43,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // 서류 스캔 — 테두리 자동 인식·보정 (구글 플레이 서비스 문서 스캐너, 카메라 권한 필요 없음)
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
+    // 정방향 세우기(2026-12-01) — 한국어 글자 인식으로 위아래 판단 (플레이 서비스가 모델을 받음, 앱 크기 거의 안 늘어남)
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-korean:16.0.1")
 }

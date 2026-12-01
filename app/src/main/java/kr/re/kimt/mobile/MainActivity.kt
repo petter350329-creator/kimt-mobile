@@ -13,6 +13,8 @@ package kr.re.kimt.mobile
 //  · 3단계(2026-11-20): KIMTApp.scan(json) → 문서 스캐너(테두리 자동) →
 //    PC 에 이름을 물어(/api/m/upload/plan) 한 장씩 올린다(/api/m/upload).
 //    진행은 window.kimtScanEvent({type:...}) 로 화면에 알린다.
+//  · 2026-12-01: 올리기 전 PageFix 로 정방향 세우기(글자 방향 판단)·긴 변 3000px,
+//    3장씩 동시에 올리기, 스캐너 모드 FULL → BASE_WITH_FILTER (가볍게 — 실사용 확인 필요)
 // ================================================================
 
 import android.app.Activity
@@ -53,6 +55,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
@@ -322,7 +327,7 @@ class MainActivity : Activity() {
             .setGalleryImportAllowed(true)
             .setPageLimit(20)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE_WITH_FILTER)
             .build()
         GmsDocumentScanning.getClient(opts).getStartScanIntent(this)
             .addOnSuccessListener { sender ->
@@ -373,19 +378,37 @@ class MainActivity : Activity() {
                 return
             }
             val names = plan.getJSONArray("names")
+            //  정방향 세우기는 메모리 때문에 한 장씩(PageFix 가 동기화), 올리기는 3장까지 동시에
+            val pool = Executors.newFixedThreadPool(3)
+            val done = AtomicInteger(0)
+            val okNames = arrayOfNulls<String>(pages.size)
+            val errList = arrayOfNulls<String>(pages.size)
             for (i in pages.indices) {
                 val name = names.optString(i, "")
-                scanEvent(JSONObject().put("type", "progress").put("i", i + 1).put("n", pages.size).put("name", name))
-                val bytes = contentResolver.openInputStream(pages[i])?.use { it.readBytes() }
-                if (bytes == null) {
-                    errors.put("$name: 사진을 읽지 못했어요")
-                    continue
+                pool.execute {
+                    try {
+                        val fixed = PageFix.prepare(this, pages[i])
+                        if (fixed == null) {
+                            errList[i] = "$name: 사진을 읽지 못했어요"
+                        } else {
+                            val url = "$server/api/m/upload?acc=" + URLEncoder.encode(acc, "UTF-8") +
+                                "&pick=$pick&name=" + URLEncoder.encode(name, "UTF-8")
+                            val res = postBytes(url, fixed.bytes)
+                            if (res.optBoolean("ok")) okNames[i] = res.optString("saved", name)
+                            else errList[i] = name + ": " + res.optString("message", "실패")
+                        }
+                    } catch (e: Throwable) {
+                        errList[i] = "$name: ${e.message}"
+                    }
+                    val n = done.incrementAndGet()
+                    scanEvent(JSONObject().put("type", "progress").put("i", n).put("n", pages.size).put("name", name))
                 }
-                val url = "$server/api/m/upload?acc=" + URLEncoder.encode(acc, "UTF-8") +
-                    "&pick=$pick&name=" + URLEncoder.encode(name, "UTF-8")
-                val res = postBytes(url, bytes)
-                if (res.optBoolean("ok")) saved.put(res.optString("saved", name))
-                else errors.put(name + ": " + res.optString("message", "실패"))
+            }
+            pool.shutdown()
+            pool.awaitTermination(30, TimeUnit.MINUTES)
+            for (i in pages.indices) {
+                okNames[i]?.let { saved.put(it) }
+                errList[i]?.let { errors.put(it) }
             }
             scanEvent(JSONObject().put("type", "done").put("saved", saved).put("errors", errors))
         } catch (e: Exception) {
