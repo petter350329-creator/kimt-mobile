@@ -100,11 +100,41 @@ class Updater(private val act: Activity) {
 
     private fun toast(s: String) = Toast.makeText(act, s, Toast.LENGTH_LONG).show()
 
+    //  [2026-12-02] 삼성 '보안 위험 자동 차단'이 켜져 있으면 설치가 막힌다 → 경로 안내 + 설정 열기
+    //  경로(삼성 공식 안내): 설정 > 보안 및 개인정보 보호 > 보안 위험 자동 차단
+    private val isSamsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    private val blockerSteps =
+        "1) 설정 → 보안 및 개인정보 보호 → 보안 위험 자동 차단 을 잠시 끄기\n" +
+        "2) KIMT 모바일로 돌아와 ⚙ → [앱 업데이트 확인] → 업데이트\n" +
+        "3) 설치가 끝나면 보안 위험 자동 차단 을 다시 켜기\n\n" +
+        "(메뉴 이름은 기종·버전에 따라 조금 다를 수 있어요)"
+
+    private fun openSecuritySettings() {
+        //  보안 화면을 바로 열어 보고, 안 되면 설정 첫 화면
+        for (action in listOf(Settings.ACTION_SECURITY_SETTINGS, Settings.ACTION_SETTINGS)) {
+            try {
+                act.startActivity(Intent(action)); return
+            } catch (e: Exception) { /* 다음 것 */ }
+        }
+        toast("설정을 열지 못했어요 — 설정 앱을 직접 열어 주세요")
+    }
+
+    private fun showBlockerGuide(title: String) {
+        if (act.isFinishing) return
+        AlertDialog.Builder(act)
+            .setTitle(title)
+            .setMessage((if (isSamsung) "" else "삼성 갤럭시라면:\n") + blockerSteps)
+            .setPositiveButton("설정 열기") { _, _ -> openSecuritySettings() }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
     private fun ask(latest: Long, apkUrl: String) {
         if (act.isFinishing) return
         AlertDialog.Builder(act)
             .setTitle("새 버전이 있어요")
-            .setMessage("KIMT 모바일 빌드 $latest (지금 ${currentBuild()})\n받아서 설치할까요? 설치 화면에서 [업데이트] 를 한 번 눌러 주세요.")
+            .setMessage("KIMT 모바일 빌드 $latest (지금 ${currentBuild()})\n받아서 설치할까요? 설치 화면에서 [업데이트] 를 한 번 눌러 주세요." +
+                (if (isSamsung) "\n\n※ 설치가 막히면 '보안 위험 자동 차단'을 잠시 꺼야 해요 (막히면 경로를 안내해 드려요)" else ""))
             .setPositiveButton("업데이트") { _, _ -> start(apkUrl) }
             .setNegativeButton("나중에", null)
             .show()
@@ -115,7 +145,8 @@ class Updater(private val act: Activity) {
         if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
             AlertDialog.Builder(act)
                 .setTitle("설치 허용이 필요해요 (처음 한 번)")
-                .setMessage("다음 화면에서 'KIMT 모바일' 의 [이 출처 허용] 을 켜고 돌아와서, 업데이트를 다시 눌러 주세요.")
+                .setMessage("다음 화면에서 'KIMT 모바일' 의 [이 출처 허용] 을 켜고 돌아와서, 업데이트를 다시 눌러 주세요." +
+                    (if (isSamsung) "\n\n스위치가 회색으로 안 눌리면 '보안 위험 자동 차단'이 켜져 있는 거예요:\n" + blockerSteps else ""))
                 .setPositiveButton("설정 열기") { _, _ ->
                     try {
                         act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -206,7 +237,13 @@ class Updater(private val act: Activity) {
             }
             PackageInstaller.STATUS_SUCCESS -> toast("업데이트 완료")
             PackageInstaller.STATUS_FAILURE_ABORTED -> toast("업데이트를 취소했어요")
-            else -> toast("업데이트 실패: " + (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""))
+            //  막힘(보안 위험 자동 차단 등) → 경로 안내
+            PackageInstaller.STATUS_FAILURE_BLOCKED -> showBlockerGuide("설치가 막혔어요")
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
+                if (isSamsung) showBlockerGuide("업데이트 실패" + (if (msg.isNotBlank()) " ($msg)" else ""))
+                else toast("업데이트 실패: $msg")
+            }
         }
     }
 }
