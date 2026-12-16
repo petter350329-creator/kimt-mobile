@@ -45,4 +45,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
     // 정방향 세우기(2026-12-01) — 한국어 글자 인식으로 위아래 판단 (플레이 서비스가 모델을 받음, 앱 크기 거의 안 늘어남)
     implementation("com.google.android.gms:play-services-mlkit-text-recognition-korean:16.0.1")
+    // CT 화면 녹화(2026-12-16) — 와이파이일 때만 자동 올리기(WorkManager), 카메라에 파일 넘기기(FileProvider)
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.core:core-ktx:1.13.1")
 }

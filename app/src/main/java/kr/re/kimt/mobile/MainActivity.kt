@@ -15,6 +15,9 @@ package kr.re.kimt.mobile
 //    진행은 window.kimtScanEvent({type:...}) 로 화면에 알린다.
 //  · 2026-12-01: 올리기 전 PageFix 로 정방향 세우기(글자 방향 판단)·긴 변 3000px,
 //    3장씩 동시에 올리기, 스캐너 모드 FULL → BASE_WITH_FILTER (가볍게 — 실사용 확인 필요)
+//  · 2026-12-16: CT 화면 녹화(교육용) — KIMTApp.ctRecord / ctPick / ctQueue / ctKick
+//    폰 카메라로 녹화 → CtVideo 가 보관 → 와이파이에서만 PC 로 자동 올림 (CtVideo.kt)
+//    진행은 window.kimtCtEvent({type: saved|cancel|error}) 로 화면에 알린다.
 // ================================================================
 
 import android.app.Activity
@@ -28,6 +31,9 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -74,6 +80,9 @@ class MainActivity : Activity() {
     private var pendingScan: JSONObject? = null
     private lateinit var updater: Updater
     private val reqScan = 7001
+    private val reqVideo = 7002
+    private val reqPick = 7003
+    private var pendingCt: Triple<String, File, String>? = null   // id, 파일, 메모
 
     private var server: String
         get() = prefs.getString("server", "") ?: ""
@@ -100,6 +109,9 @@ class MainActivity : Activity() {
         // 앱 껍데기 새 버전 확인 (6시간에 한 번, 조용히) — 2026-11-23
         updater = Updater(this)
         if (intent?.action == Updater.ACTION_STATUS) updater.onStatus(intent) else updater.checkQuietly()
+
+        // 덜 올라간 CT 녹화가 있으면 다시 예약 (와이파이 되면 올라감)
+        try { if (CtVideo.pending(this).isNotEmpty()) CtVideo.kick(this) } catch (e: Exception) { }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -349,6 +361,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == reqVideo || requestCode == reqPick) { onCtResult(requestCode, resultCode, data); return }
         if (requestCode != reqScan) return
         val job = pendingScan ?: return
         pendingScan = null
@@ -415,6 +428,71 @@ class MainActivity : Activity() {
             scanEvent(JSONObject().put("type", "error").put("saved", saved)
                 .put("message", "올리다 끊겼어요: ${e.message}"))
         }
+    }
+
+    // ── CT 화면 녹화 (2026-12-16) ────────────────────────────────
+    private fun ctEvent(ev: JSONObject) {
+        runOnUiThread { web?.evaluateJavascript("window.kimtCtEvent && window.kimtCtEvent($ev)", null) }
+    }
+
+    private fun startCtRecord(note: String) {
+        val (id, file) = CtVideo.newFile(this)
+        pendingCt = Triple(id, file, note)
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val i = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+            .putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            .putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, reqVideo)
+        } catch (e: Exception) {
+            pendingCt = null
+            ctEvent(JSONObject().put("type", "error").put("message", "카메라를 열지 못했어요: ${e.message}"))
+        }
+    }
+
+    private fun startCtPick(note: String) {
+        val (id, file) = CtVideo.newFile(this)
+        pendingCt = Triple(id, file, note)
+        val i = Intent(Intent.ACTION_GET_CONTENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent.createChooser(i, "영상 고르기"), reqPick)
+        } catch (e: Exception) {
+            pendingCt = null
+            ctEvent(JSONObject().put("type", "error").put("message", "영상을 고를 수 없어요: ${e.message}"))
+        }
+    }
+
+    private fun onCtResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val (id, file, note) = pendingCt ?: return
+        pendingCt = null
+        if (resultCode != RESULT_OK) {
+            file.delete()
+            ctEvent(JSONObject().put("type", "cancel"))
+            return
+        }
+        Thread {
+            try {
+                // 녹화: 카메라 앱이 우리 파일에 바로 쓴다. 안 쓰는 카메라 앱이면 돌려준 주소에서 복사
+                // 고르기: 고른 영상을 앱 폴더로 복사 (와이파이 될 때까지 지워져도 괜찮게)
+                val src = data?.data
+                if ((requestCode == reqPick || file.length() == 0L) && src != null) {
+                    contentResolver.openInputStream(src)?.use { inp -> file.outputStream().use { inp.copyTo(it, 1 shl 20) } }
+                }
+                if (file.length() == 0L) {
+                    file.delete()
+                    ctEvent(JSONObject().put("type", "error").put("message", "영상이 저장되지 않았어요"))
+                    return@Thread
+                }
+                CtVideo.add(this, id, file, note)
+                ctEvent(JSONObject().put("type", "saved").put("id", id))
+            } catch (e: Exception) {
+                file.delete()
+                ctEvent(JSONObject().put("type", "error").put("message", "영상 저장 실패: ${e.message}"))
+            }
+        }.start()
     }
 
     private fun openPost(url: String, contentType: String): HttpURLConnection {
@@ -494,6 +572,24 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun scan(json: String) {
             runOnUiThread { startScan(json) }
+        }
+
+        @JavascriptInterface
+        fun ctRecord(note: String?) {
+            runOnUiThread { startCtRecord(note ?: "") }
+        }
+
+        @JavascriptInterface
+        fun ctPick(note: String?) {
+            runOnUiThread { startCtPick(note ?: "") }
+        }
+
+        @JavascriptInterface
+        fun ctQueue(): String = try { CtVideo.queueJson(this@MainActivity) } catch (e: Exception) { "[]" }
+
+        @JavascriptInterface
+        fun ctKick() {
+            CtVideo.kick(this@MainActivity)
         }
 
         @JavascriptInterface
