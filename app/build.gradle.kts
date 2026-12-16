@@ -13,6 +13,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        // OpenCV 가 커서 요즘 폰(64비트)·옛 폰(32비트) 것만 넣는다
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     // 고정 서명키: 새 버전을 받아도 기존 앱 위에 그대로 업데이트 설치되게
@@ -48,4 +50,11 @@ dependencies {
     // CT 화면 녹화(2026-12-16) — 와이파이일 때만 자동 올리기(WorkManager), 카메라에 파일 넘기기(FileProvider)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.core:core-ktx:1.13.1")
+    // CT 화면 녹화 카메라 — 미리보기·녹화·실시간 분석(CameraX) + 모니터 테두리 찾기(OpenCV, PC 와 같은 규칙)
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-video:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+    implementation("org.opencv:opencv:4.10.0")
 }

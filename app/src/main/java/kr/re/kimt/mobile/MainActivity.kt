@@ -16,7 +16,7 @@ package kr.re.kimt.mobile
 //  · 2026-12-01: 올리기 전 PageFix 로 정방향 세우기(글자 방향 판단)·긴 변 3000px,
 //    3장씩 동시에 올리기, 스캐너 모드 FULL → BASE_WITH_FILTER (가볍게 — 실사용 확인 필요)
 //  · 2026-12-16: CT 화면 녹화(교육용) — KIMTApp.ctRecord / ctPick / ctQueue / ctKick
-//    폰 카메라로 녹화 → CtVideo 가 보관 → 와이파이에서만 PC 로 자동 올림 (CtVideo.kt)
+//    앱 카메라(CtCameraActivity, 모니터 테두리 실시간 표시)로 녹화 → CtVideo 가 보관 → 와이파이에서만 PC 로 자동 올림 (CtVideo.kt)
 //    진행은 window.kimtCtEvent({type: saved|cancel|error}) 로 화면에 알린다.
 // ================================================================
 
@@ -31,8 +31,6 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
-import androidx.core.content.FileProvider
 import java.io.File
 import android.text.InputType
 import android.util.TypedValue
@@ -436,16 +434,13 @@ class MainActivity : Activity() {
     }
 
     private fun startCtRecord(note: String) {
+        // 앱 안 카메라(CtCameraActivity): 모니터 테두리를 실시간으로 초록 테두리로 보여주며 녹화
         val (id, file) = CtVideo.newFile(this)
         pendingCt = Triple(id, file, note)
-        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-        val i = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
-            .putExtra(MediaStore.EXTRA_OUTPUT, uri)
-            .putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
-            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             @Suppress("DEPRECATION")
-            startActivityForResult(i, reqVideo)
+            startActivityForResult(Intent(this, CtCameraActivity::class.java)
+                .putExtra(CtCameraActivity.EXTRA_PATH, file.absolutePath), reqVideo)
         } catch (e: Exception) {
             pendingCt = null
             ctEvent(JSONObject().put("type", "error").put("message", "카메라를 열지 못했어요: ${e.message}"))

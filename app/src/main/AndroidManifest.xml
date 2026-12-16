@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 앱 안에서 새 버전 설치 (설치 화면에서 사람이 한 번 눌러야 한다) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- CT 화면 녹화(2026-12-16): 앱 안 카메라로 녹화 + 엔지니어 설명 소리 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- 지도 앱·전화 앱이 깔려 있는지 확인하려면 (Android 11+) 미리 적어둬야 한다 -->
     <queries>
@@ -18,9 +22,6 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.DIAL" />
-        </intent>
-        <intent>
-            <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
     </queries>
 
@@ -38,17 +39,6 @@
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="barcode_ui,ocr_korean" />
 
-        <!-- CT 화면 녹화(2026-12-16): 카메라 앱이 앱 폴더의 파일에 바로 녹화하게 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/ct_paths" />
-        </provider>
-
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -60,5 +50,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- CT 화면 녹화 카메라 — 모니터는 가로라서 가로 고정 -->
+        <activity
+            android:name=".CtCameraActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
     </application>
 </manifest>
