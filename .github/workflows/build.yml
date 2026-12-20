@@ -42,7 +42,9 @@ jobs:
           path: kimt-mobile-${{ github.run_number }}.apk
 
       # 폰에서 받기 쉽게 Releases 에도 올림
-      - uses: softprops/action-gh-release@v2
+      # main 가지에서만 Releases 에 올림 (다른 가지는 빌드 확인만, 폰 업데이트 알림이 안 감)
+      - if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: KIMT 모바일 빌드 ${{ github.run_number }}

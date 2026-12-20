@@ -191,16 +191,20 @@ class CtCameraActivity : ComponentActivity() {
                 buf.get(bytes, y * w, w)
             }
             val g = Mat(h, w, CvType.CV_8UC1)
-            g.put(0, 0, bytes)
-            when (rot) {
-                90 -> Core.rotate(g, g, Core.ROTATE_90_CLOCKWISE)
-                180 -> Core.rotate(g, g, Core.ROTATE_180)
-                270 -> Core.rotate(g, g, Core.ROTATE_90_COUNTERCLOCKWISE)
+            //  찾다가 오류가 나도 네이티브 메모리(Mat)는 꼭 풀기 — 초당 수십 장이라 새면 금방 쌓인다
+            val q = try {
+                g.put(0, 0, bytes)
+                when (rot) {
+                    90 -> Core.rotate(g, g, Core.ROTATE_90_CLOCKWISE)
+                    180 -> Core.rotate(g, g, Core.ROTATE_180)
+                    270 -> Core.rotate(g, g, Core.ROTATE_90_COUNTERCLOCKWISE)
+                }
+                ScreenFinder.find(g)
+            } finally {
+                g.release()
             }
-            val q = ScreenFinder.find(g)
-            val fw = g.cols()
-            val fh = g.rows()
-            g.release()
+            val fw = if (rot == 90 || rot == 270) h else w
+            val fh = if (rot == 90 || rot == 270) w else h
             val now = SystemClock.elapsedRealtime()
             if (q != null) lastSeen = now
             runOnUiThread {

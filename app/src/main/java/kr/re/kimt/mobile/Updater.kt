@@ -167,6 +167,7 @@ class Updater(private val act: Activity) {
         val dlg = AlertDialog.Builder(act).setTitle("업데이트 받는 중").setView(label)
             .setCancelable(false).show()
         Thread {
+            var opened: PackageInstaller.Session? = null   // 실패하면 버려서 반쯤 받은 설치 세션이 남지 않게
             try {
                 val c = URL(apkUrl).openConnection() as HttpURLConnection
                 c.instanceFollowRedirects = true
@@ -179,6 +180,7 @@ class Updater(private val act: Activity) {
                 if (total > 0) params.setSize(total)
                 val sid = pi.createSession(params)
                 val session = pi.openSession(sid)
+                opened = session
                 c.inputStream.use { input ->
                     session.openWrite("kimt-mobile.apk", 0, if (total > 0) total else -1).use { out ->
                         val buf = ByteArray(64 * 1024)
@@ -197,6 +199,8 @@ class Updater(private val act: Activity) {
                                 }
                             }
                         }
+                        //  중간에 끊겨 덜 받은 파일은 설치로 넘기지 않는다
+                        if (total > 0 && done != total) throw java.io.IOException("받다 끊겼어요 ($done/$total)")
                         session.fsync(out)
                     }
                 }
@@ -206,9 +210,11 @@ class Updater(private val act: Activity) {
                     (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 val pending = PendingIntent.getActivity(act, 4401, intent, flags)
                 session.commit(pending.intentSender)
+                opened = null
                 session.close()
                 act.runOnUiThread { dlg.dismiss() }
             } catch (e: Exception) {
+                try { opened?.abandon() } catch (e2: Exception) { }
                 act.runOnUiThread {
                     dlg.dismiss()
                     toast("업데이트 받기 실패: ${e.message}")
